@@ -2420,6 +2420,30 @@
       toast('تمت إزالة صورة البروفايل');
     }
 
+    // إيقاف أي صوت/فيديو إعلاني خارج التبويب الظاهر أو عند إخفاء الصفحة
+    function pauseHiddenAdMedia(force) {
+      document.querySelectorAll('video').forEach(v => {
+        const view = v.closest('[id^="view-"]');
+        if (force || (view && view.classList.contains('hidden'))) { try { v.pause(); } catch (e) {} }
+      });
+      document.querySelectorAll('iframe').forEach(f => {
+        const view = f.closest('[id^="view-"]');
+        if (!/youtube/.test(f.src || '')) return;
+        if (force || (view && view.classList.contains('hidden'))) {
+          try { f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: '' }), '*'); } catch (e) {}
+        }
+      });
+    }
+    function resumeRewardsAdMedia() {
+      const track = document.getElementById('rewards-ad-track');
+      if (track) { syncCarouselVideoPlayback(track, app.adIndex || 0); return; }
+      document.querySelectorAll('#view-rewards video').forEach(v => { try { v.play().catch(() => {}); } catch (e) {} });
+      document.querySelectorAll('#view-rewards iframe').forEach(f => {
+        if (!/youtube/.test(f.src || '')) return;
+        try { f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: '' }), '*'); } catch (e) {}
+      });
+    }
+
     function navigateTo(tabName) {
       if (tabName === 'admin' && !app.adminVisible) return;
       app.tab = tabName;
@@ -2439,8 +2463,9 @@
         }
       });
 
+      pauseHiddenAdMedia(false);
       if (tabName === 'profile') renderProfile();
-      if (tabName === 'rewards') { renderRewards(); cloudLoadPublic(false); }
+      if (tabName === 'rewards') { renderRewards(); cloudLoadPublic(false); resumeRewardsAdMedia(); }
       if (tabName === 'notifications') {
         renderUserNotifications();
         markAllUserNotificationsRead();
@@ -4458,6 +4483,12 @@
           if (!document.hidden) { cloudLoadPublic(false); cloudSyncUser(); }
         });
       }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) pauseHiddenAdMedia(true);
+        else if (app.tab === 'rewards') resumeRewardsAdMedia();
+      });
+      window.addEventListener('pagehide', () => pauseHiddenAdMedia(true));
 
       if (app.urlParams.adminRequested) {
         revealAdminTab(true);
